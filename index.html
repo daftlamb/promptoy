@@ -93,8 +93,8 @@
 
 <div id="header">
   <h1>IP Doll ✦</h1>
-  <input id="api-key" type="password" placeholder="Gemini API key…"/>
-  <button class="btn primary" id="btn-test-api">Test</button>
+  <input id="api-key" type="password" placeholder="fal.ai API key…"/>
+  <button class="btn primary" id="btn-test-api" style="display:none">Test</button>
 </div>
 
 <div id="style-bar">
@@ -182,43 +182,39 @@ function toggleLock(id) {
 async function rollPart(id) {
   if (state[id].locked) return;
   const apiKey = document.getElementById('api-key').value.trim();
-  if (!apiKey) { alert('Enter Gemini API key first'); return; }
+  if (!apiKey) { alert('Enter fal.ai API key first'); return; }
 
   const stylePrompt = document.getElementById('style-prompt').value.trim();
   const partPrompt  = document.getElementById(`prompt-${id}`).value.trim();
-  const fullPrompt  = `${stylePrompt}, ${partPrompt}, isolated on white background, no text`;
+  const fullPrompt  = `${stylePrompt}, ${partPrompt}, isolated on white background, no text, no watermark`;
 
   const btn = document.getElementById(`roll-${id}`);
   btn.classList.add('loading');
   btn.textContent = '…';
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: fullPrompt }] }],
-          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
-        })
-      }
-    );
+    const res = await fetch('https://fal.run/fal-ai/flux/schnell', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Key ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ prompt: fullPrompt, image_size: 'square_hd', num_images: 1 })
+    });
     const data = await res.json();
-    const imgPart = data?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-    if (!imgPart) throw new Error(JSON.stringify(data).slice(0, 200));
+    if (!data.images?.[0]?.url) throw new Error(JSON.stringify(data).slice(0, 200));
 
-    const src = `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}`;
+    const src = data.images[0].url;
     const imgEl = document.getElementById(`img-el-${id}`);
     const placeholder = document.querySelector(`#img-${id} .part-placeholder`);
     imgEl.src = src;
     imgEl.style.display = 'block';
     if (placeholder) placeholder.style.display = 'none';
 
-    // Store as Image object for compositing
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.src = src;
-    await new Promise(r => { img.onload = r; });
+    await new Promise(r => { img.onload = r; img.onerror = r; });
     state[id].img = img;
   } catch (e) {
     alert(`Error: ${e.message}`);
@@ -238,13 +234,14 @@ document.getElementById('btn-test-api').addEventListener('click', async () => {
   const apiKey = document.getElementById('api-key').value.trim();
   if (!apiKey) { alert('Enter API key'); return; }
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-    );
+    const res = await fetch('https://fal.run/fal-ai/flux/schnell', {
+      method: 'POST',
+      headers: { 'Authorization': `Key ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'test', image_size: 'square', num_images: 1 })
+    });
     const data = await res.json();
-    const hasImagen = data.models?.some(m => m.name.includes('flash'));
-    alert(hasImagen ? '✅ API key valid, image models available' : '⚠️ API key valid but check model availability');
-  } catch(e) { alert('❌ API error: ' + e.message); }
+    alert(data.images ? '✅ fal.ai key valid' : '❌ ' + JSON.stringify(data).slice(0,100));
+  } catch(e) { alert('❌ ' + e.message); }
 });
 
 // Compose
