@@ -84,7 +84,7 @@
   }
   #preview-panel h2 { font-size: 11px; color: #555; padding: 10px 12px; border-bottom: 1px solid #1a1a1a; text-transform: uppercase; letter-spacing: 0.1em; }
   #preview-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; }
-  #preview-canvas { width: 100%; max-height: 100%; border: 1px solid #1a1a1a; background: #fff; }
+  #preview-canvas { width: 100%; max-height: 100%; border: 1px solid #1a1a1a; background: repeating-conic-gradient(#2a2a2a 0% 25%, #1a1a1a 0% 50%) 0 0 / 16px 16px; }
   #preview-actions { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #1a1a1a; }
   #roll-all { width: 100%; }
 </style>
@@ -193,27 +193,38 @@ async function rollPart(id) {
   btn.textContent = '…';
 
   try {
-    const res = await fetch('https://fal.run/fal-ai/flux/schnell', {
+    // Step 1: generate image
+    const genRes = await fetch('https://fal.run/fal-ai/flux/schnell', {
       method: 'POST',
-      headers: {
-        'Authorization': `Key ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
+      headers: { 'Authorization': `Key ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: fullPrompt, image_size: 'square_hd', num_images: 1 })
     });
-    const data = await res.json();
-    if (!data.images?.[0]?.url) throw new Error(JSON.stringify(data).slice(0, 200));
+    const genData = await genRes.json();
+    if (!genData.images?.[0]?.url) throw new Error(JSON.stringify(genData).slice(0, 200));
+    const rawUrl = genData.images[0].url;
 
-    const src = data.images[0].url;
+    // Step 2: remove background
+    btn.textContent = '✂️';
+    const bgRes = await fetch('https://fal.run/fal-ai/imageutils/rembg', {
+      method: 'POST',
+      headers: { 'Authorization': `Key ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_url: rawUrl })
+    });
+    const bgData = await bgRes.json();
+    const finalUrl = bgData?.image?.url || rawUrl;
+
+    // Show result
     const imgEl = document.getElementById(`img-el-${id}`);
     const placeholder = document.querySelector(`#img-${id} .part-placeholder`);
-    imgEl.src = src;
+    imgEl.src = finalUrl;
     imgEl.style.display = 'block';
+    // Checkerboard bg to show transparency
+    document.getElementById(`img-${id}`).style.background = 'repeating-conic-gradient(#2a2a2a 0% 25%, #1a1a1a 0% 50%) 0 0 / 16px 16px';
     if (placeholder) placeholder.style.display = 'none';
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = src;
+    img.src = finalUrl;
     await new Promise(r => { img.onload = r; img.onerror = r; });
     state[id].img = img;
   } catch (e) {
@@ -249,8 +260,6 @@ document.getElementById('btn-compose').addEventListener('click', () => {
   const canvas = document.getElementById('preview-canvas');
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 512, 512);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 512, 512);
 
   // Draw in z-order: background first, then body parts, accessories on top
   const zOrder = ['background', 'body', 'legs', 'arms', 'head', 'accessory'];
